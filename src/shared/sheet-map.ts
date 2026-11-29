@@ -15,6 +15,9 @@
 //   a Firearm row, a melee profile (Reach) a Melee row, anything else Other
 //   Equipment/Bionics/Etc.
 // - Natural weapons (the engine's `weapons`) are rows too, by their profile.
+// - Enc: the engine's weight when the rules change it (a Bayonet's +10 on
+//   the weapon it is attached to); an item with no Firearm row shows it
+//   after its name ("Archeotech Wargear (The Lidless Stare) Enc 10").
 // - "# Rld": an item's reloads, with the character's reloads effects.
 // - Game Notes: the character's attributes ("Warp Strength 5") and gameplay
 //   notes (the book's prose); a roll the book makes at the start of each game
@@ -215,6 +218,8 @@ export function sheetParts(ch: Character, c: Compendium): SheetParts {
       const row = firearmRow(item, it.qty);
       row.name = withQty(item.name + extras(it), it.qty);
       row.reloads = reloadsOf(it.reloads);
+      // (what is mounted on it adds to its weight: a Bayonet, a Chainblade)
+      if (it.weight !== undefined) row.enc = it.weight;
       row.special = addSpecial(row.special, more);
       sheet.firearms.push(row);
       refs.firearms.push(ref(it));
@@ -225,7 +230,9 @@ export function sheetParts(ch: Character, c: Compendium): SheetParts {
       sheet.melee.push(row);
       refs.melee.push(ref(it));
     } else {
-      sheet.other.push(withQty(it.name + extras(it), it.qty));
+      // a weight the rules give it (Archeotech: its power's difficulty), under the sheet's heading
+      const enc = it.weight !== undefined && kind === "other" ? ` Enc ${it.weight}` : "";
+      sheet.other.push(withQty(it.name + extras(it), it.qty) + enc);
       refs.other.push(ref(it));
     }
   }

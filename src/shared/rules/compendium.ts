@@ -268,6 +268,8 @@ export function checkCompendium(c: Compendium): string[] {
         if ("mutation" in x && !has("mutation", x.mutation)) problems.push(`${at} ${where}: unknown mutation "${x.mutation}"`);
         if ("power" in x && !has("power", x.power)) problems.push(`${at} ${where}: unknown power "${x.power}"`);
         if ("roll" in x && !has("table", x.roll)) problems.push(`${at} ${where}: unknown table "${x.roll}"`);
+        if ("roll" in x && typeof x.repeats === "object" && !has("table", x.repeats.or)) problems.push(`${at} ${where}: repeats or unknown table "${x.repeats.or}"`);
+        if ("roll" in x && x.into && !has("item", x.into)) problems.push(`${at} ${where}: into unknown item "${x.into}"`);
         if ("armour" in x && x.armour.as && !has("item", x.armour.as)) problems.push(`${at} ${where}: armour as unknown item "${x.armour.as}"`);
         if ("pick" in x && x.into && x.into !== "self" && !has("item", x.into)) problems.push(`${at} ${where}: into unknown item "${x.into}"`);
         if ("item" in x && "alterations" in x) {
@@ -281,6 +283,16 @@ export function checkCompendium(c: Compendium): string[] {
         if ("companion" in x && !c.archetypes.has(x.companion.archetype)) problems.push(`${at} ${where}: unknown archetype "${x.companion.archetype}"`);
         if ("bionics" in x && !has("table", x.bionics.table ?? "bionics-table")) problems.push(`${at} ${where}: unknown table "${x.bionics.table ?? "bionics-table"}"`);
         checkNames(c, vocab, x, (m) => problems.push(`${at} ${where}: ${m}`));
+      });
+    }
+    // a weight effect names a pick of the same entry
+    for (const { where, effects } of effectLists(e)) {
+      walkEffects(effects, (x) => {
+        if (!("weight" in x)) return;
+        const pickId = "on" in x.weight ? x.weight.on : x.weight.difficulty;
+        let found = false;
+        for (const l of effectLists(e)) walkEffects(l.effects, (y) => void (found ||= "pick" in y && y.id === pickId));
+        if (!found) problems.push(`${at} ${where}: weight names no pick "${pickId}" of this entry`);
       });
     }
     if (e.kind === "archetype") {

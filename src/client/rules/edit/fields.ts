@@ -92,6 +92,7 @@ export const EFFECT_FIELDS: Record<string, Field[]> = {
     f("distinct", { k: "bool" }, L.each, RefreshCw),
     f("implanted", { k: "bool" }, L.implanted, Cpu),
     f("into", { k: "text" }, L.kinds.item, Package),
+    f("sameDiscipline", { k: "bool" }, L.group, Layers),
   ],
   optional: [idReq, f("optional", { k: "effects" }, L.optional, Plus)],
   chance: [
@@ -109,6 +110,9 @@ export const EFFECT_FIELDS: Record<string, Field[]> = {
     f("qty", { k: "dice" }, L.qty, Hash),
     f("rerollUnless", { k: "json" }, L.filter, Tag),
     f("eachGame", { k: "long" }, L.text, CalendarSync),
+    f("repeats", { k: "json" }, L.random, Repeat2),
+    f("adjust", { k: "json" }, L.add2, Plus),
+    f("into", { k: "ref", ref: "item" }, L.kinds.item, Package),
   ],
   when: [
     f("when", { k: "cond" }, L.if, Split, true),

@@ -29,6 +29,8 @@ import {
   type PickFilter,
   type Quality,
   type Restriction,
+  type RollAdjust,
+  type RollRepeats,
   type Rule,
   type Stat,
   type StatFormula,
@@ -36,7 +38,7 @@ import {
   type Table,
   type TableRow,
 } from "../rules/schema.ts";
-import { averageStats, faceCount, parseDice, rollFaces, total, validFaces } from "./dice.ts";
+import { averageStats, faceCount, max as diceMax, min as diceMin, parseDice, rollFaces, total, validFaces } from "./dice.ts";
 import { deriveStats } from "./derived.ts";
 import { cloneRecord, THING_KINDS, type CharacterRecord, type Override, type ThingKind } from "./record.ts";
 import { companionName } from "./companion-name.ts";
@@ -105,6 +107,7 @@ export type OwnedItem = Owned & {
   alterations?: string[];
   availability?: Availability; // for this character (availabilityWhen, alterations)
   profile?: Record<string, string>; // the profile for this wielder, when profileWhen changes it
+  weight?: string; // its weight (the sheet's Enc) when a weight effect sets or changes it: a number, or a power's formula ("TT/2")
 };
 export type StatMod = { add?: number; set?: number; multiply?: number; formula?: StatFormula; source: string; sourceKind?: string; key?: string };
 export type StatCap = { max?: number; min?: number; source: string };
@@ -251,6 +254,7 @@ type Scope = {
   exclude?: string[]; // nor anything its gear effect's `exclude` names
   again?: boolean; // a grant's effects run again for another variant (`again`): picks offer what's left
   upgrade?: { id: string; key: string; slot: Slot }; // a trade's upgrade, its result chosen before the give
+  oneDiscipline?: string; // the pick (sameDiscipline) whose powers keep to one discipline
 };
 type Source = { id: string; name: string; kind?: string };
 // What a table roll checks its rows against (unusable).
@@ -548,6 +552,7 @@ class Pass {
   ownedLate: { key: string; pool: ThingKind; filter: PickFilter }[] = [];
   picking: string[] = []; // the pool picks being made, innermost last
   wyrdKeys = new Set<string>(); // keys of Wyrd powers effects
+  disciplineOf = new Map<string, string>(); // a sameDiscipline pick's key → the discipline its first power fixed
 
   constructor(
     c: Compendium,
@@ -644,11 +649,21 @@ class Pass {
   //  x.randomCount: how many random mode chooses (open picks)
   //  x.preset: the rules' own answer (a grant's `set`), taken as given
   //  x.fits: whether ids can be had together (options drawing on one pool)
+  //  x.unanswered: freeform's answer when nothing answers (what the book says
+  //    the player "may" do: declined, not left open; a record made before
+  //    the rule was there builds as it did)
   choose(
     key: string,
     p: Omit<PendingChoice, "key" | "chosen">,
     distinct = true,
-    x: { min?: number; randomDefault?: string[]; randomCount?: () => number; preset?: string[]; fits?: (ids: string[]) => boolean } = {},
+    x: {
+      min?: number;
+      randomDefault?: string[];
+      randomCount?: () => number;
+      preset?: string[];
+      fits?: (ids: string[]) => boolean;
+      unanswered?: string[];
+    } = {},
   ): { ids: string[]; complete: boolean } {
     this.used.add(key);
     this.usedChoices.add(key);
@@ -752,6 +767,7 @@ class Pass {
         }
       }
     }
+    if (!ids && !random && x.unanswered) ids = x.unanswered.filter((id) => names.has(id));
     if (!ids) {
       this.pending.push(pend);
       if (stored) this.rec.choices[key] = stored;
@@ -1002,6 +1018,8 @@ class Pass {
       this.companions.push(this.from(src, { ...e.companion, source: src.id, key, ...(scope.parent ? { parent: scope.parent } : {}) }));
       return;
     }
+    if ("reroll" in e) return this.rerollStats(e, src, scope);
+    if ("weight" in e) return; // worked out at the end, from what the item's picks chose (character())
     if ("warband" in e) return; // a rule about the whole warband: kept in the rules, shown nowhere (owner, November 2026)
     if ("location" in e) {
       if ("add" in e.location) {
@@ -1146,6 +1164,33 @@ class Pass {
         if (e.min !== undefined) cap.min = e.min;
         this.caps[s].push(cap);
       }
+    }
+  }
+
+  // "You may call upon the Emperor's Blessing and re-roll two of your
+  // results": up to N of the stat line's characteristics rolled again, the
+  // new result kept. Declined unless the player chooses (random mode too).
+  rerollStats(e: Extract<Effect, { reroll: unknown }>, src: Source, scope: Scope): void {
+    const key = this.alloc(scope, `${src.id}/${e.id}`);
+    const rolled = STATS.filter((s) => this.sub.stats[s] !== undefined && faceCount(parseDice(this.sub.stats[s]!)) > 0);
+    const { ids } = this.choose(
+      key,
+      {
+        kind: "pick",
+        label: src.name,
+        count: Math.min(e.reroll.stats, rolled.length),
+        options: rolled.map((s) => ({ id: s, label: s })),
+        source: src.id,
+        parent: scope.parent,
+      },
+      true,
+      { min: 0, randomCount: () => 0, unanswered: [], preset: this.presetFor(src, scope, e.id) },
+    );
+    for (const s of ids as Stat[]) {
+      const d = this.sub.stats[s];
+      if (d === undefined) continue;
+      this.base[s] = this.dice(`${key}:${s}`, d, s, key).total;
+      this.cur[s] = this.fold(s);
     }
   }
 
@@ -1463,6 +1508,7 @@ class Pass {
     const count = e.pick === "any" ? Infinity : typeof e.pick === "object" ? e.pick.max : this.count(key, e.pick, src.name, scope.parent);
     const distinct = e.distinct !== false;
     const inner: Scope = { ...scope, parent: key, depth: scope.depth + 1 };
+    if (e.sameDiscipline) inner.oneDiscipline = key;
     const x: Parameters<Pass["choose"]>[3] = { preset: this.presetFor(src, scope, e.id) };
     const countDice = e.random ?? (typeof e.pick === "object" ? `D${count + 1}-1` : undefined);
     if (open) {
@@ -1563,7 +1609,10 @@ class Pass {
       return;
     }
     const kind = e.pool!;
-    const cands = this.candidates(e, scope);
+    let cands = this.candidates(e, scope);
+    // (powers of a sameDiscipline pick's options: the first one's discipline)
+    const disc = kind === "power" && scope.oneDiscipline !== undefined ? this.disciplineOf.get(scope.oneDiscipline) : undefined;
+    if (disc !== undefined) cands = cands.filter((y) => y.group === disc);
     if (!x.preset && !this.forced.has(key)) this.noteUnmet(key, e, scope, cands);
     // A roll that led to an item with nothing to choose from (no Common heavy
     // weapon exists): the character still shows what was rolled.
@@ -1596,6 +1645,8 @@ class Pass {
       }
       const qty = kind === "item" ? qtyOf() : 1;
       this.grant(kind, id, { ...this.origin(src, scope), key }, inner, qty, e.implanted ? { implanted: true } : {});
+      const group = kind === "power" ? this.c.powers.get(id)?.group : undefined;
+      if (scope.oneDiscipline !== undefined && group !== undefined && !this.disciplineOf.has(scope.oneDiscipline)) this.disciplineOf.set(scope.oneDiscipline, group);
     }
   }
 
@@ -1832,13 +1883,48 @@ class Pass {
     }
     const preset = this.presetFor(src, scope, e.id);
     const qty = e.qty === undefined ? undefined : this.value(scope, `${src.id}/${e.id}:qty`, e.qty, table.name);
+    const adjust = (Array.isArray(e.adjust) ? e.adjust : e.adjust ? [e.adjust] : []).find((a) => !a.when || this.test(a.when));
+    const into = e.into ? this.intoTarget(e.into, src, key) : undefined;
+    if (e.into && !into) return;
+    const seen: string[] = []; // the rows this roll's earlier slots gave (repeats)
     for (const slot of slots) {
       const matchAvail = e.matchAvailability ? scope.slotAvail : undefined;
-      this.rollSlot(table, col, slot, { ...scope, dupes, matchAvail, qty: qty === undefined ? undefined : { table: table.id, value: qty } }, src, {
+      const row = this.rollSlot(table, col, slot, { ...scope, dupes, matchAvail, qty: qty === undefined ? undefined : { table: table.id, value: qty } }, src, {
         unless: e.rerollUnless,
         preset: preset?.[0],
+        repeats: e.repeats,
+        adjust,
+        seen,
+        into,
       });
+      if (row) seen.push(row.label);
     }
+  }
+
+  // "You may add or deduct up to 10 from your roll" (or, `full`, exactly 10
+  // or nothing): the player chooses among the rows the total may be moved
+  // to (by the offset, "+10"; "0" leaves it), each row once, at its
+  // smallest move; rows a move would land on that the roll can't use aren't
+  // offered. Random mode, and nothing answering, leave it ("0").
+  adjustRow(table: Table, col: string | undefined, t: number, k: string, a: RollAdjust, src: Source, ok: (r: TableRow) => boolean): TableRow | undefined {
+    const lo = diceMin(table.die);
+    const hi = diceMax(table.die);
+    const moves = a.full ? [0, -a.by, a.by] : Array.from({ length: 2 * a.by + 1 }, (_, i) => i - a.by).sort((x, y) => Math.abs(x) - Math.abs(y) || x - y);
+    const opts: { id: string; label: string; row: TableRow; d: number }[] = [];
+    for (const d of moves) {
+      const r = findRow(table, Math.min(hi, Math.max(lo, t + d)), col);
+      if (!r || opts.some((o) => o.row === r) || (d !== 0 && !ok(r))) continue;
+      opts.push({ id: d === 0 ? "0" : d > 0 ? `+${d}` : `${d}`, label: r.label, row: r, d });
+    }
+    if (opts.length < 2) return opts[0]?.row;
+    opts.sort((x, y) => x.d - y.d);
+    const { ids } = this.choose(
+      `${k}:adjust`,
+      { kind: "pick", label: table.name, count: 1, options: opts.map(({ id, label }) => ({ id, label })), source: src.id, parent: k },
+      true,
+      { randomDefault: ["0"], unanswered: ["0"] },
+    );
+    return opts.find((o) => o.id === ids[0])?.row ?? opts.find((o) => o.id === "0")?.row;
   }
 
   // One roll on a table, re-rolled while the row is unusable.
@@ -1848,7 +1934,15 @@ class Pass {
     slot: string,
     scope: Scope,
     src: Source,
-    x: { unless?: { profile: string; includes: string }; preset?: string; onlyRows?: string[] } = {},
+    x: {
+      unless?: { profile: string; includes: string };
+      preset?: string;
+      onlyRows?: string[];
+      repeats?: RollRepeats;
+      adjust?: RollAdjust;
+      seen?: string[];
+      into?: NonNullable<Owned["chosen"]>;
+    } = {},
   ): TableRow | undefined {
     if (x.preset !== undefined) {
       const row = table.rows.find((r) => r.label === x.preset);
@@ -1864,7 +1958,7 @@ class Pass {
     for (let attempt = 1; attempt <= MAX_REROLLS; attempt++) {
       const k = attempt === 1 ? slot : `${slot}~${attempt}`;
       const { total: t } = this.dice(k, table.die, table.name, scope.parent);
-      const row = findRow(table, t, col);
+      let row = findRow(table, t, col);
       const last = this.log[this.log.length - 1];
       if (!row) {
         this.warn(`${k}: ${t} isn't on table "${table.id}"${col ? ` (${col})` : ""}`);
@@ -1876,13 +1970,54 @@ class Pass {
         this.keepUnder(k);
         continue;
       }
-      if (this.unusable(row, !!scope.dupes, x.unless, scope, x.onlyRows)) {
+      const unusable = (r: TableRow, dupes = !!scope.dupes) => this.unusable(r, dupes, x.unless, scope, x.onlyRows);
+      if (x.adjust) row = this.adjustRow(table, col, t, k, x.adjust, src, (r) => !unusable(r)) ?? row;
+      // (`repeats: { or }`: a duplicate may go to the other table too)
+      const orTable = typeof x.repeats === "object" ? this.c.tables.get(x.repeats.or) : undefined;
+      if (typeof x.repeats === "object" && !orTable) this.warn(`${k}: no table "${x.repeats.or}"`);
+      const dupOnly = !!orTable && !!scope.dupes && unusable(row) && !unusable(row, false);
+      if (!dupOnly && unusable(row)) {
         last.rerolled = true;
         continue;
+      }
+      // a row an earlier of this roll's `times` gave (or a duplicate, for `or`)
+      if (x.repeats && (dupOnly || x.seen?.includes(row.label))) {
+        if (x.repeats === "reroll") {
+          last.rerolled = true;
+          continue;
+        }
+        if (x.repeats === "may") {
+          const { ids } = this.choose(
+            `${k}:again`,
+            { kind: "optional", label: table.name, count: 1, options: [{ id: "yes", label: table.name }, { id: "no", label: "" }], source: src.id, parent: k },
+            true,
+            { randomDefault: ["no"], unanswered: ["no"] },
+          );
+          if (ids[0] === "yes") {
+            last.rerolled = true;
+            continue;
+          }
+        } else if (orTable) {
+          const { ids } = this.choose(
+            `${k}:again`,
+            { kind: "pick", label: table.name, count: 1, options: [{ id: "again", label: table.name }, { id: "or", label: orTable.name }], source: src.id, parent: k },
+            true,
+            { unanswered: ["again"] },
+          );
+          last.rerolled = true;
+          if (ids[0] === "or") return this.rollSlot(orTable, undefined, `${k}:or`, { ...scope, parent: k, depth: scope.depth + 1 }, src);
+          continue;
+        }
       }
       this.attempts.add(k);
       this.rolls.push({ key: k, table: table.id, label: row.label });
       this.variant(src, row.label);
+      if (x.into) {
+        // (on the item, by its label: an open helm's "Hearing")
+        const th = row.effects.map(thingOf).find((y) => y !== undefined);
+        x.into.push({ key: k, kind: th?.kind ?? "item", id: th?.id ?? table.id, name: row.label });
+        return row;
+      }
       this.effects(row.effects, table, { ...scope, prefix: `${k}>`, parent: k, depth: scope.depth + 1, preset: undefined });
       return row;
     }
@@ -2596,6 +2731,7 @@ class Pass {
       const pw = entry.profileWhen?.find((w) => this.test(w.when));
       if (pw) it.profile = { ...entry.profile, ...pw.profile };
     }
+    this.weights(ch.items);
     // restrictions broken (by overrides, or fixed grants: those made outside
     // any decision, which a `taken` restriction allows)
     for (const k of ["talent", "exotic", "mutation", "power", "item"] as const) {
@@ -2657,6 +2793,39 @@ class Pass {
       ch.reloads.multiply *= r.multiply ?? 1;
     }
     return ch;
+  }
+
+  // Weight effects (top-level on an item): the difficulty of the power its
+  // pick chose (Archeotech: a formula as it is), then what it adds to the
+  // item its pick put it into (a Bayonet's +10 on its ranged weapon).
+  weights(items: OwnedItem[]): void {
+    const byPick = (it: OwnedItem, pick: string) => {
+      const re = new RegExp(`(^|>)${it.id}/${pick}(\\*\\d+)?$`);
+      return (it.chosen ?? []).filter((x) => re.test(x.key));
+    };
+    const specs = (it: OwnedItem) =>
+      (this.c.items.get(it.id)?.effects ?? []).flatMap((e) => ("weight" in e ? [e.weight] : []));
+    for (const it of items) {
+      for (const w of specs(it)) {
+        if (!("difficulty" in w)) continue;
+        const ds = [...new Set(byPick(it, w.difficulty).map((x) => this.c.powers.get(x.id)?.difficulty).filter((d) => d !== undefined).map(String))];
+        if (ds.length) it.weight = ds.join(", ");
+      }
+    }
+    const adds = new Map<string, number>();
+    for (const it of items) {
+      for (const w of specs(it)) {
+        if (!("on" in w)) continue;
+        for (const x of byPick(it, w.on)) if (x.kind === "item") adds.set(x.id, (adds.get(x.id) ?? 0) + w.add);
+      }
+    }
+    for (const [id, add] of adds) {
+      const host = items.find((x) => x.id === id);
+      if (!host) continue;
+      const p = host.profile ?? this.c.items.get(id)?.profile ?? {};
+      const was = (host.weight ?? p.Wt ?? p.Weight ?? "").trim();
+      host.weight = /^\d+$/.test(was) ? String(Number(was) + add) : was === "" || was === "-" ? String(add) : `${was}+${add}`;
+    }
   }
 
   override(o: Override, ch: Character): void {

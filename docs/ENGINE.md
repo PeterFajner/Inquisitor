@@ -63,6 +63,14 @@ build(compendium, record, {
   to `count`; random mode takes `random` of them (none for `any`, 0..N for
   `max`, rolled as `D(N+1)-1` under `<key>:count`). Trades are declined in
   random mode (`no`) unless `pick` answers.
+- What the book says the player *may* do (a roll's `repeats: may` and
+  `adjust`, a stat `reroll`) is declined in random mode and, in freeform,
+  when neither the record nor `pick` answers: made (and kept) as "no" /
+  "0" / none, never pending, so a record made before the rule was there
+  builds as it did. It is changed like any made choice (`choiceOptions`
+  in src/client/builder/ops.ts finds its options through `pick`). A roll's
+  `repeats: { or }` is the book's either/or: random mode chooses at random;
+  nothing answering, the result is rolled again (as before the rule).
 - The returned `record` is the input plus every new decision, minus
   decisions this character no longer uses (an option's nested picks after
   choosing another option). Options of a pick drawing on one pool (three
@@ -194,7 +202,8 @@ type Owned = { kind, id, name, from: Origin[], overridden?,
   restricted? };           // breaks a restriction (an override)
 type OwnedItem = Owned & { qty, implanted?, reloads?, alterations?,
   availability?,           // for this character (availabilityWhen, a step up per alteration)
-  profile? };              // the profile for this wielder, when profileWhen changes it
+  profile?,                // the profile for this wielder, when profileWhen changes it
+  weight? };               // its weight when a weight effect sets or changes it ("30", "TT/2")
 ```
 
 StatMod gains `multiply` and `formula` (its `add` is filled in at the end).
@@ -259,6 +268,10 @@ adding or removing unrelated effects leaves every other key alone.
 | `<archetype>/@subtype` | the subtype roll (`subtypeDie`) |
 | `<key>:qty` | a quantity: a pick's `qty` (`<entry>/<effect id>:qty`), a roll's `qty`, a gear result's qty by availability (`<slot>:qty`) |
 | `<slot>:upgrade` | a bionic's chance of the next quality up |
+| `<slot>:adjust` | the move of a roll with `adjust` (`0`, `+10`, `-3`: the offset) |
+| `<slot>:again` | a row a roll with `repeats` already gave: `yes`/`no` (`may`), `again`/`or` (`{ or }`) |
+| `<slot>:or` | the roll on a `repeats: { or }` table instead |
+| `<key>:<Stat>` | a stat re-roll's (`reroll`) dice for that characteristic |
 | `<entry>/<id or @av>` / `…:add` / `<entry>/@locations` | armour dice and chosen locations |
 | `<trade>#<n>` | the n-th time a trade is offered (yes/no) |
 | `<trade>#<n>:give` | what it gives up |
@@ -410,6 +423,24 @@ a pick's random count (`<pick>:count`) clears the pick too.
   by `access` aren't on the tables: with any, slots are chosen among every
   candidate evenly.
 - **Optional** effects flip a coin in random mode.
+- **Repeats** (`repeats` on a roll): a row an earlier slot of the same roll
+  effect gave, by label (for `{ or }` also a row re-rolled only as a
+  duplicate) is rolled again (`reroll`), kept unless the player says
+  `yes` (`may`, `<slot>:again`), or rolled again unless the player says `or`,
+  which rolls the `or` table under `<slot>:or` instead.
+- **Adjust**: after the dice, the player chooses among the rows the total
+  moved by an allowed offset lands on (clamped to the die), each row once
+  at its smallest move, `0` first among equals; a row the roll can't use
+  isn't offered (the roll's own row always is: chosen, it is rolled again
+  as usual). With one row, nothing is asked.
+- **Into** (a roll's `into`): the accepted row's label goes on the item's
+  `chosen`; its effects aren't run.
+- **sameDiscipline**: a pool pick of powers under the pick's options keeps
+  to the discipline (`group`) of the first power one of them granted.
+- **Weights**: worked out at the end from the items the character has:
+  `difficulty` first (the power the pick chose, its difficulty as text),
+  then each `add` onto the item its pick `on` chose (an integer weight
+  adds; "-" or none becomes the add; anything else gets "+N").
 - **Chance**: a D100 ≤ `chance`.
 - Candidates are always in id order, so random picks don't depend on file
   order. A compendium is treated as immutable: the engine caches sorted
@@ -451,12 +482,14 @@ the book's text:
 - **Firearm rows**: items (and natural weapons) whose profile has a range
   (`Rng`/`Range`) and damage: `Type Rng Mode Acc Dam→Damage Shots Rld
   Wt→Enc`, `# Rld` from the item's `reloads` and the character's `reloads`
-  (blank for none), Special = grenades' `Area`/`Blast`, the item's text,
+  (blank for none; the item's `weight` when the rules change it: a
+  Bayonet's +10), Special = grenades' `Area`/`Blast`, the item's text,
   alterations and effects that apply while it is wielded. Multi-line cells
   join with " / ".
 - **Melee rows**: profiles with `Reach`: `Reach Damage Parry Penalty`, the
   item's text; natural weapons.
-- **Other Equipment/Bionics/Etc**: every other item, then any `empty`
+- **Other Equipment/Bionics/Etc**: every other item (with "Enc N" after it
+  when the rules give it a weight: Archeotech), then any `empty`
   result ("Heavy weapon (Common)"), then each companion by its book name
   ("Technical Servitor"; its own sheet follows: `characterSheets()`).
 - Every item and ability shows its variants (one group per unit, joined by

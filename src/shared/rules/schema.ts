@@ -153,7 +153,9 @@ export type Effect =
   | PsykerEffect
   | CompanionEffect
   | WarbandEffect
-  | LocationEffect;
+  | LocationEffect
+  | RerollEffect
+  | WeightEffect;
 
 // Change one or more stats. `add` may be dice ("-D10") and is rolled once per
 // effect (the same amount for every listed stat unless `each` is set), or a
@@ -261,6 +263,10 @@ export type PickEffect = {
   into?: string;
   random?: Dice;
   required?: boolean;
+  // the psychic powers its options pick are all of one discipline, the
+  // first one taken fixes it ("You may select more than one Psychic Power
+  // with your three bonus choices, but they must be from the same discipline")
+  sameDiscipline?: boolean;
 };
 
 // "May have …": the player decides (random mode flips a coin).
@@ -285,7 +291,23 @@ export type ChanceEffect = { id: string; chance: number | { die: Dice; on: numbe
 //  - matchAvailability: under a gear result, its rows' items must be of the
 //    result's availability (or have none); others are re-rolled ("Random
 //    Other Implant": the Scarcity column).
+//  - repeats: what happens to a row an earlier of this roll's `times`
+//    already gave: "reroll" (rolled again: "an ability from D3 different
+//    disciplines"), "may" (the player may keep it or roll again; random
+//    mode keeps it: "If you roll the same trait twice, you may accept the
+//    additional bonus or re-roll"), { or: <table> } (rolled again, or the
+//    player rolls on that table instead; also for a duplicate the roll
+//    re-rolls: "you must either roll again on this table or roll on the
+//    Alien Abilities table instead").
+//  - adjust: the player may move the total by up to `by` either way
+//    ("add or deduct up to 10"), or with `full` by exactly `by` or not at
+//    all ("modify the roll by +/-10% … apply the modifiers in full"); the
+//    first whose `when` holds; random mode leaves the roll as it is.
+//  - into: the rows' labels are put on this item the character has (an
+//    open helm's autosenses) instead of the rows' effects being applied.
 export type ColumnByOwned = { owned: Record<string, string[]>; else?: string };
+export type RollRepeats = "reroll" | "may" | { or: string };
+export type RollAdjust = { by: number; full?: boolean; when?: Condition };
 export type RollEffect = {
   id: string;
   roll: string;
@@ -296,6 +318,9 @@ export type RollEffect = {
   rerollUnless?: { profile: string; includes: string };
   matchAvailability?: boolean;
   eachGame?: string; // the book's "At the beginning of each game, … roll …": not rolled at creation
+  repeats?: RollRepeats;
+  adjust?: RollAdjust | RollAdjust[];
+  into?: string;
 };
 
 export type WhenEffect = { when: Condition; then: Effect[]; else?: Effect[] };
@@ -484,6 +509,18 @@ export type LocationEffect =
   | { id: string; location: { from: Location[]; random?: boolean } }
   | { location: { add: string } };
 
+// "You may call upon the Emperor's Blessing and re-roll two of your
+// results": the player may roll up to `stats` of the stat line's
+// characteristics again, keeping the new results (random mode doesn't).
+export type RerollEffect = { id: string; reroll: { stats: number } };
+
+// An item's weight (the sheet's Enc): `add` to the item a pick of this
+// entry (`on`, its id) put it into ("Attach to a ranged weapon. Adds +10 to
+// weight."), or the `difficulty` of the power this entry's pick (its id)
+// chose ("Archeotech has a weight equal to the difficulty rating of the
+// power it uses"; a formula difficulty is shown as it is).
+export type WeightEffect = { weight: { add: number; on: string } | { difficulty: string } };
+
 const EffectArray: z.ZodType<Effect[]> = z.lazy(() => z.array(Effect));
 
 export const Option: z.ZodType<Option> = z.lazy(() =>
@@ -509,6 +546,10 @@ export const PickFilter: z.ZodType<PickFilter> = z.strictObject({
   maxDifficulty: z.number().int().optional(),
   owned: z.boolean().optional(),
 });
+
+const RollAdjust: z.ZodType<RollAdjust> = z.lazy(() =>
+  z.strictObject({ by: z.number().int().positive(), full: z.boolean().optional(), when: Condition.optional() }),
+);
 
 const grantExtras = {
   note: z.string().optional(),
@@ -565,6 +606,7 @@ export const Effect: z.ZodType<Effect> = z.lazy(() =>
         into: z.string().optional(),
         random: Dice.optional(),
         required: z.boolean().optional(),
+        sameDiscipline: z.boolean().optional(),
       })
       .refine((e) => (e.from === undefined) !== (e.pool === undefined), { message: "pick needs exactly one of from/pool" }),
     z.strictObject({ id: Id, optional: EffectArray }),
@@ -591,6 +633,9 @@ export const Effect: z.ZodType<Effect> = z.lazy(() =>
       // sentence instead of a result, and the GM's sheet lists the table
       // unrolled (docs/RULES-FORMAT.md, "Rolled each game").
       eachGame: z.string().min(1).optional(),
+      repeats: z.union([z.enum(["reroll", "may"]), z.strictObject({ or: Id })]).optional(),
+      adjust: z.union([RollAdjust, z.array(RollAdjust).min(1)]).optional(),
+      into: Id.optional(),
     }),
     z.strictObject({ when: Condition, then: EffectArray, else: EffectArray.optional() }),
     z.strictObject({ id: Id, alignment: z.array(Alignment).min(1) }),
@@ -723,6 +768,10 @@ export const Effect: z.ZodType<Effect> = z.lazy(() =>
     z.strictObject({ warband: z.strictObject({ max: z.number().int().nonnegative(), archetype: z.array(Id).min(1) }) }),
     z.strictObject({ id: Id, location: z.strictObject({ from: z.array(Location).min(1), random: z.boolean().optional() }) }),
     z.strictObject({ location: z.strictObject({ add: z.string().min(1) }) }),
+    z.strictObject({ id: Id, reroll: z.strictObject({ stats: z.number().int().positive() }) }),
+    z.strictObject({
+      weight: z.union([z.strictObject({ add: z.number().int(), on: Id }), z.strictObject({ difficulty: Id })]),
+    }),
   ]),
 );
 

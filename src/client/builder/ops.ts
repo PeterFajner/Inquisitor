@@ -153,7 +153,19 @@ export function fillPending(c: Compendium, rec: CharacterRecord, opts: { keys?: 
 /** The options a made choice offers, for changing it (null when the key isn't a choice here). */
 export function choiceOptions(c: Compendium, rec: CharacterRecord, key: string): PendingChoice | null {
   const cleared = reroll(c, rec, key);
-  const p = view(c, cleared).pending.find((x) => x.key === key);
+  let p = view(c, cleared).pending.find((x) => x.key === key);
+  // (what the player "may" do is declined when nothing answers it, so it is
+  // never open: its options are what the build asks)
+  if (!p) {
+    build(c, cleared, {
+      mode: "freeform",
+      roll: middle,
+      pick: (x) => {
+        if (x.key === key) p ??= x;
+        return undefined;
+      },
+    });
+  }
   if (!p) return null;
   return { ...p, chosen: rec.choices[key] ? [...rec.choices[key]] : [] };
 }

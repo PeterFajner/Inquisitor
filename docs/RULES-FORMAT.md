@@ -407,6 +407,21 @@ specifics"), under the same key. `pick: any` / `pick: { max: N }`
 let the player take as many as they like; random mode takes `random` of
 them (default: none for `any`, 0 to N for `max`).
 
+`sameDiscipline: true` on a pick among options: the psychic powers its
+options' own picks take are all of one discipline, the first one taken
+fixing it ("You may select more than one Psychic Power with your three
+bonus choices, but they must be from the same discipline"). An override
+of a later pick still bends it.
+
+```yaml
+- id: psyker-bonuses-3
+  pick: 3
+  sameDiscipline: true
+  from:
+    - { id: psyker-psychic-power, name: Psychic Power, effects: [{ id: psyker-psychic-power-3, pick: 1, pool: power }] }
+    - { id: psyker-psychic-power-2, name: Psychic Power, effects: [{ id: psyker-psychic-power-2-3, pick: 1, pool: power }] }
+```
+
 `required: true`: the entry is of no use without this pick ("Must be
 mounted onto a Basic weapon"). A pool doesn't offer it while the pick
 would have nothing to choose from, counting the gear made after it
@@ -494,6 +509,55 @@ quality (lower-case option id: `crude`, `average`, `advanced`).
   gear: { count: D6+3, availability: [Common, Rare], require: [[Close combat weapon], [Pistol, Basic weapon, Heavy weapon], [Armour]] }
 ```
 
+A roll's `repeats` says what happens to a row an earlier of its `times`
+already gave: `reroll` rolls it again ("an ability from D3 different
+disciplines"), `may` lets the player keep it or roll again ("If you roll
+the same trait twice, you may accept the additional bonus or re-roll"),
+`{ or: <table> }` rolls it again or, as the player chooses, on that table
+instead, and does the same for a duplicate a `rerollDuplicates` roll would
+re-roll ("you must either roll again on this table or roll on the Alien
+Abilities table instead"):
+
+```yaml
+- { id: traits, roll: crone-world-traits, times: 2, repeats: may }
+- { id: psychic, roll: dead-or-alive-psychic-discipline-table, times: D3, repeats: reroll }
+- { id: abilities-hunter, roll: dead-or-alive-standard-abilities, times: D6+3, rerollDuplicates: true, repeats: { or: dead-or-alive-alien-ability } }
+```
+
+`adjust` lets the player move a roll's total by up to `by` either way
+("You may add or deduct up to 10 from your roll on the Mutations table"),
+or with `full: true` by exactly `by` or not at all ("Trackers can modify
+the roll by +/-10% … you must apply the modifiers in full"); past the die's
+range it lands on the first or last row. A list takes the first whose
+`when` holds:
+
+```yaml
+- { id: scavvy-mutation-3, roll: newpitt-mutation, adjust: { by: 10 } }
+- id: equipment
+  roll: dead-or-alive-equipment-table
+  times: D3+3
+  adjust:
+    - { when: { subtype: [dogged-tracker] }, by: 10, full: true }
+    - { when: { subtype: [experienced-hunter] }, by: 20, full: true }
+```
+
+`into: <item>` puts the rows' labels on that item the character has (it is
+granted before), instead of applying the rows' effects ("An open helm has a
+25% chance of containing D3 randomly generated autosenses"): the helm shows
+"Open Helm (Hearing, Right eye)".
+
+```yaml
+- item: open-helm
+- id: autosenses-open
+  chance: 25
+  then: [{ id: autosenses-open-senses, roll: bionic-senses, times: D3, repeats: reroll, into: open-helm }]
+```
+
+What the book says the player *may* do (`repeats: may`, `adjust`, the stat
+re-roll below) is declined in random mode and whenever nothing answers it
+(docs/ENGINE.md): it is never left open, so a character saved before the
+rule was there builds as it did.
+
 A roll the book makes at the start of each game, not when the character is
 made, carries the book's sentence as `eachGame`:
 
@@ -575,6 +639,28 @@ Derived values are Kbk, BIV, SS, Cnc, Spd. A formula is `{ stat, times?,
 divide?, add? }`, rounded off. A `set` wins over every `add`, whatever order
 they came in (Curse of Thlezzloath with Scales is BIV 7; owner, November
 2026), on stats and derived values alike.
+
+### Stat re-rolls
+
+```yaml
+- { id: emperors-blessing, reroll: { stats: 2 } }   # "you may call upon the Emperor's Blessing and re-roll two of your results"
+```
+
+The player may roll up to `stats` of the stat line's characteristics again
+(those it rolls dice for), keeping the new results. Random mode doesn't.
+
+### Weights
+
+```yaml
+- { weight: { add: 10, on: mount } }       # Bayonet: "Adds +10 to weight." (on the weapon its pick `mount` chose)
+- { weight: { difficulty: power } }        # Archeotech: "a weight equal to the difficulty rating of the power it uses"
+```
+
+At the top of an item's effects. `add` is added to the weight (the sheet's
+Enc, the profile's `Wt` or `Weight`) of the item this item's pick `on` put
+it into; `difficulty` makes the item weigh the difficulty of the power its
+pick chose, a formula ("TT/2") as it is. `rules:check` checks the pick is
+the entry's.
 
 ### Item behaviour, reloads, natural weapons
 
