@@ -337,6 +337,8 @@ export type AlignmentEffect = { id: string; alignment: Alignment[] };
 //  - require: generated results must include, for each list, a row named in
 //    it ("at least one melee and ranged weapon, and one piece of armour");
 //    the last slots are re-rolled until they do.
+//  - implanted: every item it generates is implanted ("generates an extra
+//    weapon … and it becomes implanted in their body").
 export type GearEffect = {
   id: string;
   gear: {
@@ -346,6 +348,7 @@ export type GearEffect = {
     downgrade?: number | { steps: number; only?: string[] };
     exclude?: string[]; // never generated (matched like PickFilter.exclude)
     require?: string[][];
+    implanted?: boolean;
   };
 };
 
@@ -650,6 +653,7 @@ export const Effect: z.ZodType<Effect> = z.lazy(() =>
           .optional(),
         exclude: z.array(z.string()).optional(),
         require: z.array(z.array(z.string()).min(1)).optional(),
+        implanted: z.boolean().optional(),
       }),
     }),
     z.strictObject({

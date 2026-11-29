@@ -507,6 +507,11 @@ quality (lower-case option id: `crude`, `average`, `advanced`).
   gear: { count: D6+3, availability: [Common, Rare], downgrade: { steps: 1, only: [Close combat weapon, Pistol, Basic weapon, Heavy weapon, Grenade] } }
 - id: gear                                                                # Elucidators: "at least one melee and ranged weapon, and one piece of armour"
   gear: { count: D6+3, availability: [Common, Rare], require: [[Close combat weapon], [Pistol, Basic weapon, Heavy weapon], [Armour]] }
+- when: { generates: [Common, Rare, Exotic, Legendary] }                 # Implant Weapon: "generates an extra weapon … and it becomes implanted"
+  then:
+    - { id: weapon, gear: { count: 1, require: [[Close combat weapon, Pistol, Basic weapon, Heavy weapon]], implanted: true } }
+  else:                                                                   # "(or if allowed to choose their equipment, choose one …)"
+    - { id: weapon-choice, pick: 1, pool: item, filter: { category: [Close combat weapon, Pistol, Basic weapon, Heavy weapon] }, implanted: true }
 ```
 
 A roll's `repeats` says what happens to a row an earlier of its `times`
@@ -583,6 +588,18 @@ are of another availability are rolled again (items with none fit any).
 character has (chosen among several), else `else`; a gear result rolling
 one is made after the gear effect's other results. A gear effect without `availability` uses the previous gear
 effect's (for "roll again on the equipment table").
+
+`implanted: true`: every item the gear effect's results make is owned
+implanted (as a grant's `implanted`), also when a trade chooses a result's
+piece again. A gear effect may sit in an item's own effects (the Implant
+Weapon's weapon): its results are made then, of the previous gear effect's
+availability when it gives none (under a gear result, not that result's
+availability), and they go with the item (the item lost in a trade, or
+its result raised, takes them with it). A record made before such a gear
+effect was in the rules lacks its dice: as for any new roll they are
+rolled (previewed at a middle face when only shown) and the piece is
+chosen like any gear result's (random mode at random; freeform asks when
+there are several).
 
 ### Trades
 

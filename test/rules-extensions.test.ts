@@ -76,6 +76,26 @@ const entries = [
       ],
     },
   ]),
+  // a gear effect's implanted (the Implant Weapon)
+  archetype("augmented", [{ id: "gear", gear: { count: 1, availability: ["Common"] } }]),
+  archetype("chooser", [{ item: "implant" }]),
+  archetype("trader", [{ id: "gear", gear: { count: 1, availability: ["Common"] } }, { id: "swap", trade: { give: { lose: "item", count: 1 }, get: [] } }]),
+  archetype("wired", [{ id: "gear", gear: { count: 2, availability: ["Common"], implanted: true } }]),
+  table("equipment-generator", "D6", [row([1, 2], "Pistol"), row([3, 4], "Close combat weapon"), row([5, 6], "Bionics", [{ item: "implant" }])]),
+  table("weapon-availability", "D6", [row([1, 6], "Common")]),
+  item("laspistol", { category: "Pistol", availability: "Common" }),
+  item("knife", { category: "Close combat weapon", availability: "Common" }),
+  item("sword", { category: "Close combat weapon", availability: "Common" }),
+  item("implant", {
+    category: "Other implant",
+    effects: [
+      {
+        when: { generates: ["Common", "Rare", "Exotic", "Legendary"] },
+        then: [{ id: "weapon", gear: { count: 1, require: [["Pistol", "Close combat weapon"]], implanted: true } }],
+        else: [{ id: "weapon-choice", pick: 1, pool: "item", filter: { category: ["Pistol", "Close combat weapon"] }, implanted: true }],
+      },
+    ],
+  }),
 ].map((e) => Entry.parse(e));
 const c = buildCompendium([{ pack: Pack.parse({ id: "t", name: "T" }), entries }]);
 const rec = (archetype: string, patch: Partial<CharacterRecord> = {}): CharacterRecord => ({ ...newRecord(["t"], archetype, "fighter"), ...patch });
@@ -224,4 +244,49 @@ test("sameDiscipline: the first power taken fixes the discipline of the others",
   // an override still bends it
   const o = build(c, rec("psyker", { choices: { "psyker/bonuses": ["power-1", "power-2"], "psyker/power-1-pick": ["fire"] }, overrides: [{ op: "choice", key: "psyker/power-2-pick", value: ["whisper"] }] }), { mode: "freeform", roll: faces(5) });
   assert.deepEqual(o.character.powers.map((x) => x.id).sort(), ["fire", "whisper"]);
+});
+
+test("gear implanted: what a gear effect generates is implanted; under a gear result, the extra weapon generated goes with its implant", () => {
+  const w = build(c, rec("wired"), { mode: "random", roll: faces(5, 1, 3) });
+  assert.deepEqual(w.warnings, []);
+  assert.deepEqual(w.character.items.map((i) => [i.id, !!i.implanted]).sort(), [["knife", true], ["laspistol", true]].sort());
+  replays(w.record);
+  // the Implant Weapon generated: one more result, a weapon (the Bionics row re-rolled), implanted; the gear's own result isn't
+  const r = build(c, rec("augmented"), { mode: "random", roll: faces(5, 5, 1, 6, 1, 1, 1) });
+  assert.deepEqual(r.warnings, []);
+  const items = new Map(r.character.items.map((i) => [i.id, i]));
+  assert.ok(items.has("implant") && !items.get("implant")?.implanted, JSON.stringify(r.character.items));
+  assert.equal(items.get("laspistol")?.implanted, true);
+  assert.deepEqual(r.record.dice["augmented/gear#1>implant/weapon#1~2"], [1]);
+  replays(r.record);
+  // an old record (the implant generated before it generated a weapon), as
+  // any gear new to the rules: shown with the weapon's dice at a middle face
+  // (3: Close combat weapon) and its piece to choose; a build rolls and keeps them
+  const old = Object.fromEntries(Object.entries(r.record.dice).filter(([k]) => !k.includes("implant/weapon")));
+  const v = ops.view(c, rec("augmented", { dice: old }));
+  assert.deepEqual(v.warnings, []);
+  assert.deepEqual(v.pending.map((p) => [p.key, p.label]), [["augmented/gear#1>implant/weapon#1:item", "Common Close combat weapon"]]);
+  const again = build(c, rec("augmented", { dice: old }), { mode: "random", roll: faces(1, 1) });
+  assert.deepEqual(again.record.dice["augmented/gear#1>implant/weapon#1"], [1]);
+  assert.equal(again.character.items.find((i) => i.id === "laspistol")?.implanted, true);
+  replays(again.record);
+  // losing the implant loses its weapon
+  const dice = Object.fromEntries(Object.entries(r.record.dice).map(([k, f]) => [k.replace("augmented/", "trader/"), f]));
+  const lost = build(c, rec("trader", { dice, choices: { "trader/swap#1": ["yes"], "trader/swap#1:give": ["item:implant"] } }), { mode: "freeform", roll: THROW });
+  assert.deepEqual(lost.pending, []);
+  assert.deepEqual(lost.character.items.map((i) => i.id), []);
+});
+
+test("gear implanted: a character that generates no gear chooses its implanted weapon", () => {
+  const r = build(c, rec("chooser", { choices: { "implant/weapon-choice": ["sword"] } }), { mode: "freeform", roll: faces(5) });
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.character.items.find((i) => i.id === "sword")?.implanted, true);
+  const open = build(c, rec("chooser"), { mode: "freeform", roll: faces(5) });
+  assert.deepEqual(open.pending.map((p) => p.key), ["implant/weapon-choice"]);
+  for (let s = 1; s <= 20; s++) {
+    const x = build(c, rec("chooser"), { mode: "random", roll: seededRoller(s) });
+    assert.deepEqual(x.warnings, []);
+    assert.equal(x.character.items.filter((i) => i.implanted).length, 1);
+    replays(x.record);
+  }
 });

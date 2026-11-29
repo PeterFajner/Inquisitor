@@ -244,7 +244,7 @@ type Scope = {
   depth: number;
   dupes?: boolean; // re-roll duplicates in table rolls (inherited from the roll above)
   qty?: { table: string; value: number }; // a roll's qty for items its row grants
-  grant?: { quality?: Quality }; // bionics: the quality of items granted below
+  grant?: { quality?: Quality; implanted?: boolean }; // bionics: the quality of items granted below; a gear effect's `implanted`
   preset?: { entry: string; answers: Record<string, string[]> }; // a grant's `set`
   slotAvail?: Availability; // the gear result being made (its row's effects and what they roll)
   matchAvail?: Availability; // a roll's matchAvailability: its rows' items must be of this
@@ -532,6 +532,7 @@ class Pass {
   locations: Character["locations"] = [];
   slots: Slot[] = [];
   grabs: Made[][] = []; // what is being made by a gear result, or by a thing's own effects (the innermost)
+  thingGrabs = new WeakSet<Made[]>(); // the grabs that are a thing's own effects'
   children = new Map<string, Made[]>(); // "<kind>/<id>" → what its own effects made
   repicks = new Set<string>(); // keys of pieces a trade chose for a gear result
   tradedAway = new Set<string>(); // items a trade took away (the last of them)
@@ -1213,7 +1214,7 @@ class Pass {
     }
     this.grabs[this.grabs.length - 1]?.push({ kind, id, qty, origin });
     if (kind === "item") {
-      if (extra.implanted) have.implanted = true;
+      if (extra.implanted || scope.grant?.implanted) have.implanted = true;
       if (extra.reloads !== undefined) have.reloads = (have.reloads ?? 0) + extra.reloads;
       if (extra.alterations?.length) have.alterations = [...(have.alterations ?? []), ...extra.alterations];
     }
@@ -1237,7 +1238,9 @@ class Pass {
       if (extra.again) inner.again = true;
       if (Object.keys(set).length) inner.preset = { entry: id, answers: set };
       if (extra.covers) inner.covers = { entry: id, covers: extra.covers };
-      this.grabs.push([]);
+      const own: Made[] = [];
+      this.thingGrabs.add(own);
+      this.grabs.push(own);
       this.effects(entry.effects, entry, inner);
       const made = this.grabs.pop()!;
       if (made.length) this.children.set(tag, [...(this.children.get(tag) ?? []), ...made]);
@@ -2053,6 +2056,18 @@ class Pass {
   // --- gear ---------------------------------------------------------------
 
   gear(e: Extract<Effect, { gear: unknown }>, src: Source, scope: Scope): void {
+    // (a gear effect under a gear result, an Implant Weapon's weapon, makes
+    // its own results: the outer result's availability isn't theirs)
+    const outer = this.slotAvail;
+    this.slotAvail = undefined;
+    try {
+      this.gearResults(e, src, scope);
+    } finally {
+      this.slotAvail = outer;
+    }
+  }
+
+  gearResults(e: Extract<Effect, { gear: unknown }>, src: Source, scope: Scope): void {
     const key = this.alloc(scope, `${src.id}/${e.id}`);
     const g = e.gear;
     const allowedAvail = g.availability ?? this.lastGear;
@@ -2140,7 +2155,7 @@ class Pass {
         if (!alienOk) inner.noAlien = true;
         if (g.exclude) inner.exclude = g.exclude;
         const quality = avail ? row.quality?.[avail] : undefined;
-        if (quality) inner.grant = { quality };
+        if (quality || g.implanted) inner.grant = { ...(quality ? { quality } : {}), ...(g.implanted ? { implanted: true } : {}) };
         const result: RollResult = { key: k, table: gen.id, label: row.label };
         if (avail) result.availability = avail;
         // A row with effects other than prose (a roll on a sub-table, a
@@ -2223,7 +2238,12 @@ class Pass {
     const e0 = this.empty.length;
     this.grabs.push([]);
     make();
-    sl.made.push(...this.grabs.pop()!);
+    const made = this.grabs.pop()!;
+    sl.made.push(...made);
+    // a gear result a thing's own effects made goes with the thing (an
+    // Implant Weapon's weapon)
+    const host = this.grabs[this.grabs.length - 1];
+    if (host && this.thingGrabs.has(host)) host.push(...made);
     sl.rolls.push(...this.rolls.slice(r0));
     sl.empty.push(...this.empty.slice(e0));
   }
@@ -2245,7 +2265,9 @@ class Pass {
       const p = pieces.find((x) => x.id === id);
       if (p?.table && p.row) {
         const quality = sl.availability ? sl.gen?.quality?.[sl.availability] : undefined;
-        const scope: Scope = { ...sl.inner, prefix: `${ck}>`, parent: ck, slotAvail: sl.availability, grant: quality ? { quality } : undefined };
+        const implanted = sl.inner.grant?.implanted;
+        const grant = quality || implanted ? { ...(quality ? { quality } : {}), ...(implanted ? { implanted } : {}) } : undefined;
+        const scope: Scope = { ...sl.inner, prefix: `${ck}>`, parent: ck, slotAvail: sl.availability, grant };
         const was = this.slotAvail;
         this.slotAvail = sl.availability;
         this.effects(p.row.effects, p.table, scope);
@@ -2256,7 +2278,7 @@ class Pass {
       const it = this.c.items.get(id);
       const byAvail = row?.qty && it ? row.qty[this.availabilityFor(it) ?? sl.availability ?? "Common"] : undefined;
       if (byAvail !== undefined) qty = this.value({ prefix: "", depth: 0, parent: sl.key }, `${sl.key}:qty`, byAvail, sl.row);
-      this.grant("item", id, { ...this.origin(sl.src, sl.scope), key: ck }, { ...sl.scope, parent: ck, depth: sl.scope.depth + 1 }, qty);
+      this.grant("item", id, { ...this.origin(sl.src, sl.scope), key: ck }, { ...sl.scope, parent: ck, depth: sl.scope.depth + 1 }, qty, sl.inner.grant?.implanted ? { implanted: true } : {});
     }
   }
 

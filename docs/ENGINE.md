@@ -67,7 +67,9 @@ build(compendium, record, {
   `adjust`, a stat `reroll`) is declined in random mode and, in freeform,
   when neither the record nor `pick` answers: made (and kept) as "no" /
   "0" / none, never pending, so a record made before the rule was there
-  builds as it did. It is changed like any made choice (`choiceOptions`
+  builds as it did. On a character built by hand, too, a new "may"
+  decision starts declined (shown in the Rolls list), not open (owner,
+  November 2026). It is changed like any made choice (`choiceOptions`
   in src/client/builder/ops.ts finds its options through `pick`). A roll's
   `repeats: { or }` is the book's either/or, made the same way: in random
   mode and with nothing answering, the result is rolled again (as before
@@ -288,6 +290,12 @@ under the table result when the grant came from one.
 Examples: `hero/boons:count`, `hero/boons#2`, `hero/boons#2~2` (#2 was a
 duplicate), `hero/boons#5>boons/again` (row "Roll again" in boon 5),
 `hero/gear#3~2:avail>weapon-availability/legendary`.
+A gear effect in a granted item's effects (the Implant Weapon's weapon)
+nests the same way:
+`rogue-trader/gear#5>equipment-generator/bionics>bionics-table/implant~2>implant-weapon/weapon#1:item`
+(gear slot 5's bionic, an Implant Weapon; its weapon's item choice).
+Its results go with the item: taking the item away (a trade, its slot
+raised) takes them too.
 
 A key is *nested under* another (`isUnder`) when it continues it with `#`,
 `~`, `:` or `>`. `reroll(compendium, record, key)` clears the key, keys
