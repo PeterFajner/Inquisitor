@@ -5,14 +5,14 @@
 //
 // No mode is stored: a random character is one whose choices were all made
 // at random. Re-rolling chooses again at random for the decisions it
-// cleared; choosing explicitly leaves any new nested choice pending (pick it,
-// or fill it at random).
+// cleared; choosing explicitly leaves the choices the answer brings pending
+// (pick them, or fill them at random) and makes the rest at random.
 import type { CharacterRecord as ApiRecord } from "../../shared/api.ts";
 import { RANDOM, ROLL_OPTION, type PendingChoice, type RollFn } from "../../shared/engine/build.ts";
 import { buildAll as build, type FullBuild } from "../../shared/engine/companions.ts";
 import { diff, type CharacterDiff } from "../../shared/engine/diff.ts";
 import { cloneRecord, newRecord, parseRecord, type CharacterRecord, type Override, type ThingKind } from "../../shared/engine/record.ts";
-import { reroll } from "../../shared/engine/reroll.ts";
+import { isUnder, reroll } from "../../shared/engine/reroll.ts";
 import { cryptoRoller } from "../../shared/engine/rng.ts";
 import type { Compendium } from "../../shared/rules/compendium.ts";
 import type { Alignment, Stat } from "../../shared/rules/schema.ts";
@@ -94,12 +94,43 @@ export function rerollDecision(c: Compendium, rec: CharacterRecord, key: string 
   return stamp(r, opts.version);
 }
 
-/** Makes (or changes) a choice (and `then`, choices made with it); what depended on the old answer is cleared and made again (new choices stay open). */
+/**
+ * Makes (or changes) a choice (and `then`, choices made with it). What
+ * depended on the old answer is cleared and made again: dice are rolled, and
+ * a choice that opens is left open for the user only when the answer itself
+ * brings it (an effect of the chosen option, or one its `when` now lets in),
+ * not when it sits under dice rolled in this rebuild (gear rolled again
+ * because the gear effect changed, a table row's pick): those are made at
+ * random, the way they were first made, as rerollDecision makes them.
+ * Choices already open stay open, as does a choice the record holds that is
+ * no longer allowed.
+ */
 export function choose(c: Compendium, rec: CharacterRecord, key: string, ids: string[], opts: { version?: string; roll?: RollFn; then?: Record<string, string[]> } = {}): CharacterRecord {
+  const roll = opts.roll ?? cryptoRoller();
+  const open = pendingKeys(c, rec);
   const cleared = reroll(c, rec, key);
   cleared.choices[key] = [...ids];
   for (const [k, v] of Object.entries(opts.then ?? {})) cleared.choices[k] = [...v];
-  const r = build(c, cleared, { mode: "freeform", roll: opts.roll ?? cryptoRoller() }).record;
+  // First the dice: built with every choice left open, which shows what the
+  // answer opens and which dice were rolled anew.
+  const first = build(c, cleared, { mode: "freeform", roll });
+  const fresh = first.log.filter((e) => e.type === "dice" && !e.reused).map((e) => e.key);
+  const parent = new Map(first.log.map((e) => [e.key, e.parent]));
+  const rolled = (p: PendingChoice): boolean => {
+    if (fresh.some((d) => isUnder(p.key, d))) return true;
+    const seen = new Set<string>();
+    for (let k = p.parent; k !== undefined && !seen.has(k); k = parent.get(k)) {
+      if (fresh.some((d) => isUnder(k!, d))) return true;
+      seen.add(k);
+    }
+    return false;
+  };
+  const ask = new Set(first.pending.filter((p) => !rolled(p)).map((p) => p.key));
+  const r = build(c, first.record, {
+    mode: "freeform",
+    roll,
+    pick: (p) => (open.has(p.key) || ask.has(p.key) || p.key in cleared.choices ? undefined : atRandom(p)),
+  }).record;
   return stamp(r, opts.version);
 }
 

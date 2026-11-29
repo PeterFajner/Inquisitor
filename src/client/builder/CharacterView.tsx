@@ -3,7 +3,7 @@
 // character has, what built it), or the GM's sheet: the Edit and Preview
 // tabs (ViewTabs) pick one. With `edit` every part is editable; without,
 // it's the read-only view of a share link.
-import { BookOpen, Dices, Info, TriangleAlert } from "lucide-preact";
+import { BookOpen, ChevronDown, Dices, Info, TriangleAlert } from "lucide-preact";
 import { Fragment, type ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import type { BuildResult, Owned } from "../../shared/engine/build.ts";
@@ -15,7 +15,7 @@ import { extras, sheetParts } from "../../shared/sheet-map.ts";
 import { InlineInput, NameLine, Sheet, type SheetEdits } from "../sheet/Sheet.tsx";
 import { abilityText } from "./ability-text.ts";
 import { Decisions, Pending } from "./Decisions.tsx";
-import { ICON, IconButton } from "./Icon.tsx";
+import { ICON } from "./Icon.tsx";
 import { L, T } from "./labels.ts";
 import { archetypeName, byArchetypeName } from "./NewCharacter.tsx";
 import { occupationPicks } from "./occupation.ts";
@@ -85,6 +85,16 @@ function Section(p: { title?: string; action?: ComponentChildren; wide?: boolean
       )}
       {p.children}
     </section>
+  );
+}
+
+/** A section that opens (the Rolls, the book's text): the whole row is its control, its chevron turned when open. */
+function Disclosure({ label, open, onToggle, children }: { label: string; open: boolean; onToggle: () => void; children: ComponentChildren }) {
+  return (
+    <button type="button" class="disclose" aria-label={label} title={label} aria-expanded={open} onClick={onToggle}>
+      {children}
+      <ChevronDown size={16} class="disclose-chevron" />
+    </button>
   );
 }
 
@@ -170,11 +180,6 @@ function Occupation({ c, record, built, edit }: { c: Compendium; record: Charact
                 ))}
               </select>,
             )}
-            {ch.options
-              .filter((o) => o.key === (p.inner ?? p.key) && o.text)
-              .map((o) => (
-                <p class="occ-text">{o.text}</p>
-              ))}
           </Fragment>
         ))}
         {!edit &&
@@ -183,11 +188,6 @@ function Occupation({ c, record, built, edit }: { c: Compendium; record: Charact
             .map((p) => (
               <Fragment key={p.key}>
                 {row(p.label, <span>{p.options.find((o) => o.id === p.value)?.label ?? p.value}</span>)}
-                {ch.options
-                  .filter((o) => o.key === (p.inner ?? p.key) && o.text)
-                  .map((o) => (
-                    <p class="occ-text">{o.text}</p>
-                  ))}
               </Fragment>
             ))}
       </div>
@@ -453,9 +453,9 @@ export function CharacterView({
 
           {!companion && (
             <Section wide class={`csec-log${showRolls ? "" : " collapsed"}`}>
-              <IconButton label={L.rolls} pressed={showRolls} onClick={() => setShowRolls(!showRolls)}>
+              <Disclosure label={L.rolls} open={showRolls} onToggle={() => setShowRolls(!showRolls)}>
                 <Dices size={ICON} />
-              </IconButton>
+              </Disclosure>
               {showRolls && <Decisions log={built.log} rolls={ch.rolls} record={record} edit={edit} alias={arch ? { [arch.name]: ch.archetype.name } : undefined} />}
             </Section>
           )}
@@ -480,9 +480,9 @@ export function CharacterView({
 
           {arch?.source.text && (
             <Section wide class="csec-source">
-              <IconButton label={L.source} pressed={showSource} onClick={() => setShowSource(!showSource)}>
+              <Disclosure label={L.source} open={showSource} onToggle={() => setShowSource(!showSource)}>
                 <BookOpen size={ICON} />
-              </IconButton>
+              </Disclosure>
               {showSource && (
                 <blockquote class="source-text">
                   <b>{arch.name}</b>

@@ -1,7 +1,8 @@
 // The engine bug the third end-to-end run found (test/e2e, November 2026):
 // a random trade gave up a Chainblade the character no longer had (it had
 // nothing to be mounted on, so its result was rolled again into a Revolver),
-// and the Revolver went with it. Against the real rules (data/rules).
+// and the Revolver went with it. Against the real rules (data/rules). And
+// changing an Occupation answer left the gear it rolled again unchosen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -63,4 +64,17 @@ test("real rules: a stored give of a Chainblade the character no longer has isn'
   assert.ok(after.warnings.includes(`${gk}: stored choice [item:medi-pack, item:chainblade] isn't allowed now; chosen again`), after.warnings.join("\n"));
   assert.ok(after.character.items.some((i) => i.id === "revolver"));
   assert.ok(!after.character.items.some((i) => i.id === "chainblade"));
+});
+
+// inquisitor-acolyte/fighter seed 11 is a Lector, whose gear is its own
+// effect (gear-lector): becoming an Interrogator rolls the plain gear anew
+test("real rules: changing an answer leaves open only the choices it brings; gear rolled again is chosen at random", { skip }, () => {
+  const rec = ops.create(R, "inquisitor-acolyte", "fighter", "random", { roll: seededRoller(11) });
+  assert.deepEqual(rec.choices["inquisitor-acolyte/type"], ["lector"]);
+  const next = ops.choose(R, rec, "inquisitor-acolyte/type", ["interrogator"], { roll: seededRoller(1011) });
+  const after = build(R, next, { mode: "freeform", roll: THROW });
+  assert.deepEqual(after.pending.map((p) => p.key).sort(), ["inquisitor-acolyte/interrogator-servo-skull", "inquisitor-acolyte/interrogator-torture-device"]);
+  assert.ok(Object.keys(next.dice).some((k) => k.startsWith("inquisitor-acolyte/gear#")), "the gear is rolled");
+  assert.ok(Object.keys(next.choices).some((k) => /^inquisitor-acolyte\/gear#\d+:item$/.test(k)), "its items are chosen");
+  assert.deepEqual(after.record, next);
 });

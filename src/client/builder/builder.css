@@ -80,7 +80,6 @@
 .occ { display: flex; flex-direction: column; gap: 6px; }
 .occ-row { display: grid; grid-template-columns: minmax(7em, 35%) minmax(0, 1fr); align-items: center; gap: 8px; }
 .occ-label { color: var(--ink); }
-.occ-text { margin: 0 0 4px; font-size: 0.9em; color: var(--ink-2); white-space: pre-line; }
 .occ-select { font: inherit; color: var(--accent); background: transparent; border: 1px dotted var(--accent); border-radius: 1px; padding: 2px 4px; min-height: 30px; min-width: 0; width: 100%; }
 .occ-select option { color: var(--ink); background: var(--surface); }
 
@@ -100,6 +99,13 @@
 .csec-source { padding: 6px; }
 .csec-log { padding: 8px; overflow-x: auto; }
 .csec-log.collapsed { padding: 6px; }
+/* Rolls and the book's text open from a full-width row (CharacterView Disclosure). */
+.disclose { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink-2); cursor: pointer; }
+.disclose-chevron { margin-left: auto; transition: transform 0.15s; }
+.disclose[aria-expanded="true"] .disclose-chevron { transform: rotate(180deg); }
+.disclose[aria-expanded="true"] { margin-bottom: 4px; }
+@media (hover: hover) { .disclose:hover { background: var(--surface-2); color: var(--ink); } }
+.disclose:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .note-icon { vertical-align: -2px; margin-right: 4px; color: var(--ink-2); }
 .note-unfit .note-icon { color: var(--warn); }
 .b-note + .b-note { margin-top: 6px; }
