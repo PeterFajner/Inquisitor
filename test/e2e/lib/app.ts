@@ -91,6 +91,8 @@ export type App = {
   stop(): Promise<void>;
   /** The server stopped and started again on the same port, database and rules (a deploy, a crash). */
   restart(): Promise<void>;
+  /** Why the server exited when nobody stopped it (its exit and the end of its log), or null while it runs or was stopped. */
+  died(): string | null;
 };
 
 /** A server of our own: temporary rules, database and port. `balance`: warm the balance distributions (off by default: ~130 MB). */
@@ -149,6 +151,12 @@ export async function startApp(opts: { balance?: boolean } = {}): Promise<App> {
       }
       throw new Error(`server didn't start again: ${readFileSync(log, "utf8").slice(-2000)}`);
     };
+    let stopping = false;
+    let death: string | null = null;
+    const watch = (p: ChildProcess) =>
+      p.once("exit", (code, signal) => {
+        if (!stopping && app.proc === p) death = `the server (pid ${p.pid}) exited (${signal ?? code})`;
+      });
     const app: App = {
       url,
       port,
@@ -158,18 +166,31 @@ export async function startApp(opts: { balance?: boolean } = {}): Promise<App> {
       log,
       proc,
       async stop() {
+        stopping = true;
         await stop(app.proc);
         rmSync(dir, { recursive: true, force: true });
       },
       async restart() {
+        stopping = true;
         await stop(app.proc);
+        stopping = false;
         const p = track(spawn(NODE[0], [...NODE.slice(1), "src/server.ts"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] }));
         p.stdout!.pipe(out, { end: false });
         p.stderr!.pipe(out, { end: false });
         app.proc = p;
+        watch(p);
         await up2(p);
       },
+      died() {
+        if (!death) return null;
+        let tail = "";
+        try {
+          tail = readFileSync(log, "utf8").slice(-3000);
+        } catch {}
+        return `${death}; its log ends:\n${tail}`;
+      },
     };
+    watch(proc);
     return app;
   }
 }

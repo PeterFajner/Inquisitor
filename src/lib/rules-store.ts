@@ -61,20 +61,26 @@ const invalid = (issues: RulesIssue[]) => new RulesError(422, { error: "invalid"
 
 function git(args: string[], opts: { input?: string; env?: Record<string, string> } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    // (stdin only for input: git that exits before reading it, done or
+    // failed, makes the write fail with EPIPE, which unhandled ends the
+    // server; its exit code says how it went)
     const p = spawn("git", ["-C", RULES_DIR, ...args], {
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...opts.env },
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    p.stdout.on("data", (b: Buffer) => out.push(b));
-    p.stderr.on("data", (b: Buffer) => err.push(b));
+    p.stdout!.on("data", (b: Buffer) => out.push(b));
+    p.stderr!.on("data", (b: Buffer) => err.push(b));
     p.on("error", reject);
     p.on("close", (code) => {
       if (code === 0) resolve(Buffer.concat(out));
       else reject(new Error(`git ${args[0]}: ${Buffer.concat(err).toString().trim()}`));
     });
-    p.stdin.end(opts.input ?? "");
+    if (p.stdin) {
+      p.stdin.on("error", () => {});
+      p.stdin.end(opts.input);
+    }
   });
 }
 

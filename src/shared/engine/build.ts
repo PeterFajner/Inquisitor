@@ -2002,7 +2002,9 @@ class Pass {
             `${k}:again`,
             { kind: "pick", label: table.name, count: 1, options: [{ id: "again", label: table.name }, { id: "or", label: orTable.name }], source: src.id, parent: k },
             true,
-            { unanswered: ["again"] },
+            // (never open, so "choose at random" never reaches it: random
+            // mode takes what nothing answering takes, as before the rule)
+            { randomDefault: ["again"], unanswered: ["again"] },
           );
           last.rerolled = true;
           if (ids[0] === "or") return this.rollSlot(orTable, undefined, `${k}:or`, { ...scope, parent: k, depth: scope.depth + 1 }, src);

@@ -66,6 +66,9 @@ export class Session {
   }
 
   async stop(): Promise<void> {
+    // A server that died mid-shard: its log says why (it goes with the app's directory).
+    const died = this.app?.died();
+    if (died) this.r.fail("the server keeps running", died, {}, "the server exited");
     await this.chrome?.close();
     await this.app?.stop();
   }
@@ -279,6 +282,8 @@ export function expectedShown(b: BuildResult | FullBuild): { things: string[]; c
   // (a `:column` pick is the ammunition's column: forced by the weapon carried, or the table's `else`; not a choice shown)
   // (a power slot past a cross-discipline penalty is dropped, its pick kept for replay (ENGINE.md): not shown)
   const dropped = (e: { key: string; result: string[] }) => penalties.has(e.key.split(">").pop()!.replace(/#\d+$/, "")) && /#\d+$/.test(e.key) && !e.result.some((x) => powers.has(x));
-  const choices = b.log.filter((e) => e.type === "choice" && !e.key.endsWith(":column") && !dropped(e)).flatMap((e) => e.result.filter(Boolean).map((result) => ({ key: e.key, label: e.label, result })));
+  // (a roll's `:again` and `:adjust` decide what the roll gave, as a re-roll does; the row it led to is the thing shown, checked above, not the decision)
+  const meta = (e: { key: string }) => /:(again|adjust)$/.test(e.key);
+  const choices = b.log.filter((e) => e.type === "choice" && !e.key.endsWith(":column") && !meta(e) && !dropped(e)).flatMap((e) => e.result.filter(Boolean).map((result) => ({ key: e.key, label: e.label, result })));
   return { things: [...new Set(things)], choices };
 }

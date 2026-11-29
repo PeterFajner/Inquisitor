@@ -115,6 +115,8 @@ function start(key: string): void {
   proc.on("exit", () => {
     if (child?.proc === proc) child = null;
   });
+  // (a send to a child that is going: unhandled, it would end the server)
+  proc.on("error", (e) => console.error(`balance: ${e.message}`));
 }
 
 function stop(): void {

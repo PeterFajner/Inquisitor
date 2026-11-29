@@ -69,8 +69,9 @@ build(compendium, record, {
   "0" / none, never pending, so a record made before the rule was there
   builds as it did. It is changed like any made choice (`choiceOptions`
   in src/client/builder/ops.ts finds its options through `pick`). A roll's
-  `repeats: { or }` is the book's either/or: random mode chooses at random;
-  nothing answering, the result is rolled again (as before the rule).
+  `repeats: { or }` is the book's either/or, made the same way: in random
+  mode and with nothing answering, the result is rolled again (as before
+  the rule); the other table only when chosen.
 - The returned `record` is the input plus every new decision, minus
   decisions this character no longer uses (an option's nested picks after
   choosing another option). Options of a pick drawing on one pool (three

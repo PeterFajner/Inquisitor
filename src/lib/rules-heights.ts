@@ -37,7 +37,7 @@ function bakeIn(payload: RulesPayload, prev: Baked | null): Promise<Baked> {
       if (proc.pid) setPriority(proc.pid, 10);
     } catch {}
     proc.once("message", (m) => ok(m as Baked));
-    proc.once("error", fail);
+    proc.on("error", fail); // (every one: a second, unhandled, would end the server)
     proc.once("exit", (code) => fail(new Error(`exited (${code})`)));
     proc.send({ file: FILE, payload, prev });
   });

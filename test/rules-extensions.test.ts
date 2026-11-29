@@ -150,14 +150,15 @@ test("repeats: reroll: D3 different results", () => {
 });
 
 test("repeats: { or }: the same result (or a duplicate) rolls again, or on the other table instead", () => {
-  // the second is a duplicate: random mode chooses at random between the two
+  // the second is a duplicate: random mode rolls again (as nothing
+  // answering does, so "choose at random", which never sees it, agrees)
   const seen = new Set<string>();
   for (let s = 1; s <= 30; s++) {
     const r = build(c, rec("hunter", { dice: { "hunter/@stats:WS": [5], "hunter/abilities#1": [4], "hunter/abilities#2": [5] } }), { mode: "random", roll: seededRoller(s) });
     seen.add(r.record.choices["hunter/abilities#2:again"]?.[0] ?? "");
     replays(r.record);
   }
-  assert.deepEqual([...seen].sort(), ["again", "or"]);
+  assert.deepEqual([...seen].sort(), ["again"]);
   // nothing answering (an old record): rolled again, as before
   const old = build(c, rec("hunter", { dice: { "hunter/@stats:WS": [5], "hunter/abilities#1": [1], "hunter/abilities#2": [2], "hunter/abilities#2~2": [6] } }), { mode: "freeform", roll: THROW });
   assert.deepEqual(old.pending, []);
